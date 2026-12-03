@@ -1,0 +1,11 @@
+[project]
+name = "dupevm"
+version = "0.1.0"
+description = "Python client for dupevm: create, snapshot and fork Firecracker microVMs"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+dependencies = []
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
