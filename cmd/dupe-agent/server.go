@@ -17,8 +17,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/x-maues/dupevm/agent"
 	"github.com/mdlayher/vsock"
+	"github.com/x-maues/dupevm/agent"
 	"golang.org/x/sys/unix"
 )
 
