@@ -1,0 +1,6 @@
+/bin/
+/images/
+*.log
+*.sock
+__pycache__/
+*.egg-info/
