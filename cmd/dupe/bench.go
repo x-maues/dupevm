@@ -122,7 +122,8 @@ func bench(ctx context.Context, c *client.Client, args []string) error {
 	for _, k := range sizes {
 		fmt.Fprintf(os.Stderr, "fork %d...\n", k)
 		freeBefore := freeBytes(info.DataDir)
-		res, err := c.Fork(ctx, parent.ID, k)
+		// keep the snapshot until we've measured disk use, then delete it below
+		res, err := c.Fork(ctx, parent.ID, k, true)
 		if err != nil {
 			return fmt.Errorf("fork %d: %w", k, err)
 		}

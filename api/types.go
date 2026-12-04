@@ -57,6 +57,9 @@ type CreateVMRequest struct {
 
 type ForkRequest struct {
 	Count int `json:"count"`
+	// Keep the snapshot the fork makes. By default it's deleted once the
+	// clones are running, since they no longer need it.
+	Keep bool `json:"keep,omitempty"`
 }
 
 type ForkResponse struct {

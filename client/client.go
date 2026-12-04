@@ -87,9 +87,9 @@ func (c *Client) Snapshot(ctx context.Context, id string) (*api.Snapshot, error)
 	return &out, c.do(ctx, "POST", "/v1/vms/"+url.PathEscape(id)+"/snapshot", nil, &out)
 }
 
-func (c *Client) Fork(ctx context.Context, id string, count int) (*api.ForkResponse, error) {
+func (c *Client) Fork(ctx context.Context, id string, count int, keep bool) (*api.ForkResponse, error) {
 	var out api.ForkResponse
-	return &out, c.do(ctx, "POST", "/v1/vms/"+url.PathEscape(id)+"/fork", api.ForkRequest{Count: count}, &out)
+	return &out, c.do(ctx, "POST", "/v1/vms/"+url.PathEscape(id)+"/fork", api.ForkRequest{Count: count, Keep: keep}, &out)
 }
 
 func (c *Client) ListSnapshots(ctx context.Context) ([]api.Snapshot, error) {

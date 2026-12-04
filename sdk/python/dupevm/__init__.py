@@ -137,8 +137,8 @@ class VM:
     def snapshot(self) -> Snapshot:
         return Snapshot(self._c, self._c._json("POST", f"/v1/vms/{_q(self.id)}/snapshot"))
 
-    def fork(self, count: int = 1) -> list[VM]:
-        d = self._c._json("POST", f"/v1/vms/{_q(self.id)}/fork", {"count": count})
+    def fork(self, count: int = 1, keep: bool = False) -> list[VM]:
+        d = self._c._json("POST", f"/v1/vms/{_q(self.id)}/fork", {"count": count, "keep": keep})
         return [VM(self._c, v) for v in d["vms"]]
 
     def pause(self):

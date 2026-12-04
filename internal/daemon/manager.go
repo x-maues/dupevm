@@ -364,8 +364,8 @@ func (m *Manager) restoreOne(ctx context.Context, snap *api.Snapshot) (*api.VM, 
 }
 
 // Fork snapshots a running VM and restores count copies of it. The parent
-// keeps running.
-func (m *Manager) Fork(ctx context.Context, id string, count int) (*api.ForkResponse, error) {
+// keeps running. The snapshot is deleted afterwards unless keep is set.
+func (m *Manager) Fork(ctx context.Context, id string, count int, keep bool) (*api.ForkResponse, error) {
 	if count < 1 {
 		return nil, fmt.Errorf("%w: count must be at least 1", ErrInvalid)
 	}
@@ -375,6 +375,13 @@ func (m *Manager) Fork(ctx context.Context, id string, count int) (*api.ForkResp
 		return nil, err
 	}
 	vms, err := m.Restore(ctx, snap.ID, count)
+	if !keep || err != nil {
+		// Clones have mapped the memory file and copied the disk, so the
+		// snapshot can go even while they run.
+		if derr := m.DeleteSnapshot(snap.ID); derr != nil {
+			m.log.Error("delete fork snapshot", "id", snap.ID, "err", derr)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

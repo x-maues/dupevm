@@ -146,9 +146,12 @@ func TestForkIsolation(t *testing.T) {
 	}
 	sh(t, m, parent.ID, "echo from-parent > /root/inherited")
 
-	res, err := m.Fork(ctx, parent.ID, 5)
+	res, err := m.Fork(ctx, parent.ID, 5, false)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if snaps, _ := m.ListSnapshots(); len(snaps) != 0 {
+		t.Errorf("fork left %d snapshots behind", len(snaps))
 	}
 	randoms := map[string]bool{}
 	for _, c := range res.VMs {
@@ -169,6 +172,33 @@ func TestForkIsolation(t *testing.T) {
 	if got := sh(t, m, parent.ID, "ls /root"); strings.Contains(got, "mine") {
 		t.Error("clone writes showed up in the parent")
 	}
+}
+
+func TestForkKeepsSnapshotWhenAsked(t *testing.T) {
+	cfg := testConfig(t)
+	m := newManager(t, cfg)
+	ctx := context.Background()
+	parent, err := m.Create(ctx, api.CreateVMRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := m.Fork(ctx, parent.ID, 1, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.GetSnapshot(res.Snapshot.ID); err != nil {
+		t.Fatalf("snapshot gone despite keep: %v", err)
+	}
+	// and it still restores
+	vms, err := m.Restore(ctx, res.Snapshot.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{parent.ID, res.VMs[0].ID, vms[0].ID} {
+		m.Destroy(ctx, id)
+	}
+	m.DeleteSnapshot(res.Snapshot.ID)
+	assertClean(t, m, cfg)
 }
 
 // Create and destroy over and over, then check nothing was left behind.

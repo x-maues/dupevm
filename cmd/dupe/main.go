@@ -38,7 +38,7 @@ VMs:
 
 Snapshots:
   dupe snapshot <vm>
-  dupe fork <vm> [-n N]              snapshot + restore N copies
+  dupe fork <vm> [-n N] [--keep]     snapshot + restore N copies
   dupe restore <snapshot> [-n N]
   dupe snapshots
   dupe rm-snapshot <snapshot>...
@@ -214,12 +214,13 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 	case "fork":
 		fs := flag.NewFlagSet("fork", flag.ExitOnError)
 		n := fs.Int("n", 1, "number of copies")
+		keep := fs.Bool("keep", false, "keep the snapshot the fork makes")
 		id, rest := splitID(args)
 		fs.Parse(rest)
 		if id == "" {
-			return 2, errors.New("usage: dupe fork <vm> [-n N]")
+			return 2, errors.New("usage: dupe fork <vm> [-n N] [--keep]")
 		}
-		res, err := c.Fork(ctx, id, *n)
+		res, err := c.Fork(ctx, id, *n, *keep)
 		if err != nil {
 			return 1, err
 		}

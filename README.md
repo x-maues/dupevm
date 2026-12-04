@@ -129,7 +129,6 @@ make test-integration   # boots real VMs
 - Random generators seeded inside a program before the fork (Python's
   `random`, for example) have the same state in every copy. Only randomness
   read from the kernel after the fork differs.
-- `fork` doesn't delete the snapshot it makes. Clean up with `dupe rm-snapshot`.
 - An `exec` that's running while its VM gets snapshotted never returns.
 - No auth on the API and no jailer yet. Keep it on localhost and don't run
   strangers' code in it.

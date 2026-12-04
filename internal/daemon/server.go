@@ -134,7 +134,7 @@ func (s *server) fork(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	res, err := s.m.Fork(r.Context(), r.PathValue("id"), req.Count)
+	res, err := s.m.Fork(r.Context(), r.PathValue("id"), req.Count, req.Keep)
 	s.respond(w, http.StatusCreated, res, err)
 }
 
