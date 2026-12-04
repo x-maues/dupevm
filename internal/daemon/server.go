@@ -5,8 +5,11 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"mime"
+	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/x-maues/dupevm/agent"
@@ -35,7 +38,40 @@ func Handler(m *Manager, log *slog.Logger, version string) http.Handler {
 	mux.HandleFunc("GET /v1/snapshots/{id}", s.getSnapshot)
 	mux.HandleFunc("DELETE /v1/snapshots/{id}", s.deleteSnapshot)
 	mux.HandleFunc("POST /v1/snapshots/{id}/restore", s.restore)
-	return s.logged(mux)
+	return s.logged(noBrowsers(mux))
+}
+
+// noBrowsers keeps web pages from driving the API. The daemon has no auth, so
+// without this any site open in a browser could POST to 127.0.0.1:7070.
+//   - Browsers send Origin on cross-site and on non-GET requests; our clients
+//     never do.
+//   - A plain HTML form can POST, but not as application/json. Requiring it
+//     makes the browser ask first (CORS preflight), and we never say yes.
+//   - DNS rebinding makes an attacker's domain point at 127.0.0.1, so the
+//     browser thinks it's same-site. Only accept localhost or a bare IP as Host.
+func noBrowsers(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Origin") != "" {
+			writeError(w, http.StatusForbidden, "requests from browsers are not allowed")
+			return
+		}
+		host, _, err := net.SplitHostPort(r.Host)
+		if err != nil {
+			host = r.Host
+		}
+		if host != "localhost" && net.ParseIP(strings.Trim(host, "[]")) == nil {
+			writeError(w, http.StatusForbidden, "host must be localhost or an IP address")
+			return
+		}
+		if r.Method == http.MethodPost {
+			mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+			if mt != "application/json" {
+				writeError(w, http.StatusUnsupportedMediaType, "POST needs Content-Type: application/json")
+				return
+			}
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 type server struct {

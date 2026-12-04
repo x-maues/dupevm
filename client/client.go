@@ -152,8 +152,8 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 	if err != nil {
 		return err
 	}
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if in != nil || method == http.MethodPost {
+		req.Header.Set("Content-Type", "application/json") // the daemon requires it on POST
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
