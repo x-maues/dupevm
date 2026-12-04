@@ -68,6 +68,7 @@ type instance struct {
 	proc  *firecracker.Process
 	fc    *firecracker.Client
 	agent *agent.Client
+	gone  bool // destroyed and removed from Manager.vms
 }
 
 func New(cfg Config, log *slog.Logger) (*Manager, error) {
@@ -425,7 +426,8 @@ func (m *Manager) setPaused(ctx context.Context, id string, pause bool) (*api.VM
 }
 
 // Destroy kills the VM and removes everything it owned. It records
-// "destroying" first, so a crash halfway gets finished on restart.
+// "destroying" first, so a crash halfway gets finished on restart. If cleanup
+// fails the VM stays in "destroying", and calling Destroy again retries it.
 func (m *Manager) Destroy(ctx context.Context, id string) error {
 	inst, err := m.instance(id)
 	if err != nil {
@@ -433,16 +435,20 @@ func (m *Manager) Destroy(ctx context.Context, id string) error {
 	}
 	inst.mu.Lock()
 	defer inst.mu.Unlock()
-	if inst.vm.State == api.StateDestroying {
-		return nil
+	if inst.gone {
+		// another Destroy finished while we waited for the lock
+		return fmt.Errorf("%w: vm %s", ErrNotFound, id)
 	}
-	inst.vm.State = api.StateDestroying
-	if err := m.store.SetVMState(id, api.StateDestroying); err != nil {
-		return err
+	if inst.vm.State != api.StateDestroying {
+		inst.vm.State = api.StateDestroying
+		if err := m.store.SetVMState(id, api.StateDestroying); err != nil {
+			return err
+		}
 	}
 	if err := m.cleanup(inst.vm.ID, inst.vm.Slot, inst.proc); err != nil {
-		return err
+		return fmt.Errorf("destroy %s (retry to finish): %w", id, err)
 	}
+	inst.gone = true
 	m.mu.Lock()
 	delete(m.vms, id)
 	m.mu.Unlock()

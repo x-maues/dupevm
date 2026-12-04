@@ -201,6 +201,39 @@ func TestForkKeepsSnapshotWhenAsked(t *testing.T) {
 	assertClean(t, m, cfg)
 }
 
+// A destroy whose cleanup fails must leave the VM in "destroying", and a
+// second destroy must finish the job.
+func TestDestroyRetry(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores the permission trick used here")
+	}
+	cfg := testConfig(t)
+	m := newManager(t, cfg)
+	ctx := context.Background()
+	vm, err := m.Create(ctx, api.CreateVMRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// make the vm dir's files undeletable so cleanup fails
+	dir := m.vmDir(vm.ID)
+	os.Chmod(dir, 0o500)
+	if err := m.Destroy(ctx, vm.ID); err == nil {
+		t.Fatal("destroy succeeded, expected it to fail")
+	}
+	got, err := m.Get(vm.ID)
+	if err != nil || got.State != api.StateDestroying {
+		t.Fatalf("after failed destroy: %+v, %v; want state destroying", got, err)
+	}
+	os.Chmod(dir, 0o755)
+	if err := m.Destroy(ctx, vm.ID); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if err := m.Destroy(ctx, vm.ID); err == nil {
+		t.Error("destroying a gone VM should be not found")
+	}
+	assertClean(t, m, cfg)
+}
+
 // Create and destroy over and over, then check nothing was left behind.
 // DUPE_LEAK_N sets the number of cycles (default 50, make leak-test uses 1000).
 func TestNoLeaks(t *testing.T) {
