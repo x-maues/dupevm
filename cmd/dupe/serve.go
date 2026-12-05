@@ -89,17 +89,18 @@ func serve(ctx context.Context, args []string) error {
 	return nil
 }
 
+// defaultDataDir matches what scripts/setup-storage.sh and nuke.sh use.
 func defaultDataDir() string {
-	if os.Geteuid() == 0 {
-		return "/var/lib/dupe"
+	if d := os.Getenv("DUPE_DATA"); d != "" {
+		return d
 	}
-	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
-		return filepath.Join(d, "dupe")
+	if os.Geteuid() == 0 {
+		return "/var/lib/dupevm"
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dupe: no home dir, using ./data")
 		return "data"
 	}
-	return filepath.Join(home, ".local", "share", "dupe")
+	return filepath.Join(home, ".local", "share", "dupevm")
 }
