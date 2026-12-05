@@ -29,8 +29,8 @@ Daemon:
 VMs:
   dupe create [--vcpus N] [--mem MiB] [--net]
   dupe ls
-  dupe exec <vm> [-i] [--timeout 30s] -- <cmd> [args...]
-  dupe sh <vm> '<shell command>'     shorthand for exec <vm> -- sh -c '...'
+  dupe exec <vm> [-i] [--timeout 10m] -- <cmd> [args...]   (default timeout 10m, 0 = none)
+  dupe sh <vm> [--timeout D] '<cmd>' shorthand for exec <vm> -- sh -c '...'
   dupe put <vm> <local> <remote>     copy a file into the VM
   dupe get <vm> <remote> [local]     copy a file out (stdout if no local)
   dupe pause <vm> | resume <vm>
@@ -118,24 +118,28 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 
 	case "exec":
 		fs := flag.NewFlagSet("exec", flag.ExitOnError)
-		timeout := fs.Duration("timeout", 0, "kill the command after this long")
+		timeout := fs.Duration("timeout", defaultExecTimeout, "kill the command after this long, 0 for no limit")
 		interactive := fs.Bool("i", false, "send stdin to the command")
-		fs.Parse(args)
-		rest := fs.Args()
-		if len(rest) < 2 {
-			return 2, errors.New("usage: dupe exec <vm> -- <cmd> [args...]")
-		}
-		id, argv := rest[0], rest[1:]
-		if argv[0] == "--" {
+		id, rest := splitID(args)
+		fs.Parse(rest)
+		argv := fs.Args()
+		if len(argv) > 0 && argv[0] == "--" {
 			argv = argv[1:]
+		}
+		if id == "" || len(argv) == 0 {
+			return 2, errors.New("usage: dupe exec <vm> [--timeout D] [-i] -- <cmd> [args...]")
 		}
 		return execCmd(ctx, c, id, argv, *timeout, *interactive)
 
 	case "sh":
-		if len(args) != 2 {
-			return 2, errors.New("usage: dupe sh <vm> '<shell command>'")
+		fs := flag.NewFlagSet("sh", flag.ExitOnError)
+		timeout := fs.Duration("timeout", defaultExecTimeout, "kill the command after this long, 0 for no limit")
+		id, rest := splitID(args)
+		fs.Parse(rest)
+		if id == "" || fs.NArg() != 1 {
+			return 2, errors.New("usage: dupe sh <vm> [--timeout D] '<shell command>'")
 		}
-		return execCmd(ctx, c, args[0], []string{"sh", "-c", args[1]}, 0, false)
+		return execCmd(ctx, c, id, []string{"sh", "-c", fs.Arg(0)}, *timeout, false)
 
 	case "put":
 		if len(args) != 3 {
@@ -326,6 +330,9 @@ func execCmd(ctx context.Context, c *client.Client, id string, argv []string, ti
 	}
 	return res.ExitCode, nil
 }
+
+// A command that hangs shouldn't hang the terminal forever.
+const defaultExecTimeout = 10 * time.Minute
 
 // splitID lets flags go after the positional id: "fork vm-x -n 3".
 func splitID(args []string) (string, []string) {
