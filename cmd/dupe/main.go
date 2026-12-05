@@ -97,7 +97,8 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 		if jsonOut {
 			return 0, printJSON(vm)
 		}
-		fmt.Printf("%s\tready in %.0fms\n", vm.ID, vm.ReadyMs)
+		fmt.Println(vm.ID)
+		fmt.Fprintf(os.Stderr, "ready in %.0fms\n", vm.ReadyMs)
 
 	case "ls", "list":
 		vms, err := c.ListVMs(ctx)
@@ -209,7 +210,8 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 		if jsonOut {
 			return 0, printJSON(snap)
 		}
-		fmt.Printf("%s\t%.0fms\tmem %s\tdisk %s\n", snap.ID, snap.TookMs, human(snap.MemBytes), human(snap.DiskBytes))
+		fmt.Println(snap.ID)
+		fmt.Fprintf(os.Stderr, "took %.0fms, mem %s, disk %s\n", snap.TookMs, human(snap.MemBytes), human(snap.DiskBytes))
 
 	case "fork":
 		fs := flag.NewFlagSet("fork", flag.ExitOnError)
@@ -250,7 +252,7 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 			return 0, printJSON(vms)
 		}
 		for _, vm := range vms {
-			fmt.Printf("%s\tready in %.0fms\n", vm.ID, vm.ReadyMs)
+			fmt.Println(vm.ID)
 		}
 		fmt.Fprintf(os.Stderr, "restored %d in %s\n", len(vms), time.Since(start).Round(time.Millisecond))
 
