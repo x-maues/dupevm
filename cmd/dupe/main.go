@@ -49,6 +49,7 @@ Snapshots:
 
 Other:
   dupe info
+  dupe flake [flags] -- <test cmd>   run a test many times from one warm snapshot
   dupe bench [flags]                 measure boot, snapshot, restore, fork
 
 Set DUPE_URL to talk to a daemon other than ` + client.DefaultURL + `.
@@ -345,6 +346,9 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 			return 1, err
 		}
 		return 0, printJSON(info)
+
+	case "flake":
+		return flake(ctx, c, args)
 
 	case "bench":
 		return 0, bench(ctx, c, args)
