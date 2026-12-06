@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/x-maues/dupevm/agent"
 	"github.com/x-maues/dupevm/api"
@@ -70,6 +71,37 @@ func (c *Client) DestroyVM(ctx context.Context, id string) error {
 func (c *Client) Exec(ctx context.Context, id string, req agent.ExecRequest) (*agent.ExecResult, error) {
 	var out agent.ExecResult
 	return &out, c.do(ctx, "POST", "/v1/vms/"+url.PathEscape(id)+"/exec", req, &out)
+}
+
+// StartJob starts a command in the background and returns its ID.
+func (c *Client) StartJob(ctx context.Context, id string, req agent.ExecRequest) (string, error) {
+	var out agent.JobStatus
+	err := c.do(ctx, "POST", "/v1/vms/"+url.PathEscape(id)+"/jobs", req, &out)
+	return out.ID, err
+}
+
+// Job reports a job, waiting up to wait for it to finish.
+func (c *Client) Job(ctx context.Context, id, jobID string, wait time.Duration) (*agent.JobStatus, error) {
+	var out agent.JobStatus
+	path := fmt.Sprintf("/v1/vms/%s/jobs/%s?wait=%s", url.PathEscape(id), url.PathEscape(jobID), wait)
+	return &out, c.do(ctx, "GET", path, nil, &out)
+}
+
+// WaitJob blocks until a job finishes.
+func (c *Client) WaitJob(ctx context.Context, id, jobID string) (*agent.ExecResult, error) {
+	for {
+		st, err := c.Job(ctx, id, jobID, time.Minute)
+		if err != nil {
+			return nil, err
+		}
+		if !st.Running {
+			return st.Result, nil
+		}
+	}
+}
+
+func (c *Client) KillJob(ctx context.Context, id, jobID string) error {
+	return c.do(ctx, "DELETE", "/v1/vms/"+url.PathEscape(id)+"/jobs/"+url.PathEscape(jobID), nil, nil)
 }
 
 func (c *Client) Pause(ctx context.Context, id string) (*api.VM, error) {

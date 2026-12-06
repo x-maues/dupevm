@@ -29,6 +29,10 @@ processes. Copies are isolated from each other and from the original.
 ./bin/dupe rm --all
 ```
 
+Commands can also run in the background: `dupe start <vm> -- <cmd>` prints a
+job id, `dupe wait <vm> <job>` waits for it. A job that's running when you
+fork keeps running in every copy.
+
 On my laptop a new VM is ready in about 0.35s and a snapshot takes about 0.26s.
 
 `examples/fork_race.py` shows the idea on a small scale: it sets up a repo
@@ -130,7 +134,6 @@ make test-integration   # boots real VMs
 - Random generators seeded inside a program before the fork (Python's
   `random`, for example) have the same state in every copy. Only randomness
   read from the kernel after the fork differs.
-- An `exec` that's running while its VM gets snapshotted never returns.
 - No auth on the API and no jailer yet. Keep it on localhost and don't run
   strangers' code in it.
 

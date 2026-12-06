@@ -34,31 +34,22 @@ func serve() error {
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok\n"))
 	})
-	mux.HandleFunc("POST /exec", handleExec)
+	mux.HandleFunc("POST /jobs", handleStartJob)
+	mux.HandleFunc("GET /jobs/{id}", handleJobStatus)
+	mux.HandleFunc("DELETE /jobs/{id}", handleKillJob)
 	mux.HandleFunc("POST /sync", handleSync)
 	mux.HandleFunc("GET /files", handleReadFile)
 	mux.HandleFunc("PUT /files", handleWriteFile)
 	return http.Serve(l, mux)
 }
 
-func handleExec(w http.ResponseWriter, r *http.Request) {
-	var req agent.ExecRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	if len(req.Cmd) == 0 {
-		http.Error(w, "cmd is empty", http.StatusBadRequest)
-		return
-	}
-
-	ctx := r.Context()
+// runCommand runs one command to completion. ctx ends it early (timeout or kill).
+func runCommand(ctx context.Context, req agent.ExecRequest) agent.ExecResult {
 	if req.TimeoutMs > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(req.TimeoutMs)*time.Millisecond)
 		defer cancel()
 	}
-
 	cmd := exec.CommandContext(ctx, req.Cmd[0], req.Cmd[1:]...)
 	cmd.Env = append(os.Environ(), req.Env...)
 	cmd.Dir = req.Dir
@@ -98,7 +89,7 @@ func handleExec(w http.ResponseWriter, r *http.Request) {
 		res.ExitCode = 127
 		res.Stderr += err.Error() + "\n"
 	}
-	writeJSON(w, res)
+	return res
 }
 
 func handleSync(w http.ResponseWriter, r *http.Request) {

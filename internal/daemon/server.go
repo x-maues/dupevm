@@ -27,6 +27,9 @@ func Handler(m *Manager, log *slog.Logger, version string) http.Handler {
 	mux.HandleFunc("GET /v1/vms/{id}", s.getVM)
 	mux.HandleFunc("DELETE /v1/vms/{id}", s.destroyVM)
 	mux.HandleFunc("POST /v1/vms/{id}/exec", s.exec)
+	mux.HandleFunc("POST /v1/vms/{id}/jobs", s.startJob)
+	mux.HandleFunc("GET /v1/vms/{id}/jobs/{job}", s.job)
+	mux.HandleFunc("DELETE /v1/vms/{id}/jobs/{job}", s.killJob)
 	mux.HandleFunc("GET /v1/vms/{id}/files", s.readFile)
 	mux.HandleFunc("PUT /v1/vms/{id}/files", s.writeFile)
 	mux.HandleFunc("POST /v1/vms/{id}/pause", s.pause)
@@ -120,6 +123,37 @@ func (s *server) exec(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.m.Exec(r.Context(), r.PathValue("id"), req)
 	s.respond(w, http.StatusOK, res, err)
+}
+
+func (s *server) startJob(w http.ResponseWriter, r *http.Request) {
+	var req agent.ExecRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	st, err := s.m.StartJob(r.Context(), r.PathValue("id"), req)
+	s.respond(w, http.StatusCreated, st, err)
+}
+
+// job reports a job. ?wait=30s waits up to that long for it to finish.
+func (s *server) job(w http.ResponseWriter, r *http.Request) {
+	var wait time.Duration
+	if v := r.URL.Query().Get("wait"); v != "" {
+		var err error
+		if wait, err = time.ParseDuration(v); err != nil || wait < 0 {
+			writeError(w, http.StatusBadRequest, "wait must be a duration like 30s")
+			return
+		}
+	}
+	st, err := s.m.Job(r.Context(), r.PathValue("id"), r.PathValue("job"), min(wait, 5*time.Minute))
+	s.respond(w, http.StatusOK, st, err)
+}
+
+func (s *server) killJob(w http.ResponseWriter, r *http.Request) {
+	if err := s.m.KillJob(r.Context(), r.PathValue("id"), r.PathValue("job")); err != nil {
+		s.respond(w, 0, nil, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *server) readFile(w http.ResponseWriter, r *http.Request) {

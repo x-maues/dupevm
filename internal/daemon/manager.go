@@ -61,8 +61,14 @@ type Manager struct {
 
 // instance is a live VM. Its mu serializes lifecycle operations (pause,
 // snapshot, destroy) on that one VM; exec and file calls don't take it.
+//
+// calls is held shared by every request to the agent and exclusively by a
+// snapshot. A snapshot resets the guest's vsock connections, and a request
+// that is open at that moment never gets an answer, so the snapshot waits for
+// open requests to finish. Exec polls in short requests to keep that wait short.
 type instance struct {
 	mu    sync.Mutex
+	calls sync.RWMutex
 	vm    api.VM
 	dir   string
 	proc  *firecracker.Process
@@ -248,6 +254,8 @@ func (m *Manager) Snapshot(ctx context.Context, id string) (*api.Snapshot, error
 		return nil, err
 	}
 
+	inst.calls.Lock()
+	defer inst.calls.Unlock()
 	if err := inst.fc.Pause(ctx); err != nil {
 		return fail(err)
 	}
@@ -468,15 +476,89 @@ func (m *Manager) DeleteSnapshot(id string) error {
 	return m.store.DeleteSnapshot(id)
 }
 
+// Exec runs a command and waits for it. It runs as a job underneath, so it
+// survives the VM being snapshotted halfway. If ctx ends first, the command
+// is killed.
 func (m *Manager) Exec(ctx context.Context, id string, req agent.ExecRequest) (*agent.ExecResult, error) {
-	inst, err := m.runningInstance(id)
+	started, err := m.StartJob(ctx, id, req)
 	if err != nil {
 		return nil, err
 	}
+	for {
+		st, err := m.Job(ctx, id, started.ID, time.Hour)
+		if err != nil {
+			if ctx.Err() != nil {
+				m.KillJob(context.WithoutCancel(ctx), id, started.ID)
+			}
+			return nil, err
+		}
+		if !st.Running {
+			// done: forget it so the agent doesn't keep the output around
+			m.KillJob(ctx, id, started.ID)
+			return st.Result, nil
+		}
+	}
+}
+
+// StartJob starts a command in the background.
+func (m *Manager) StartJob(ctx context.Context, id string, req agent.ExecRequest) (*agent.JobStatus, error) {
 	if len(req.Cmd) == 0 {
 		return nil, fmt.Errorf("%w: cmd is empty", ErrInvalid)
 	}
-	return inst.agent.Exec(ctx, req)
+	var jobID string
+	err := m.agentCall(id, func(a *agent.Client) (err error) {
+		jobID, err = a.StartJob(ctx, req)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &agent.JobStatus{ID: jobID, Running: true}, nil
+}
+
+// Job reports a job, waiting up to wait for it to finish. It polls the agent
+// in short steps so a snapshot is never kept waiting long.
+func (m *Manager) Job(ctx context.Context, id, jobID string, wait time.Duration) (*agent.JobStatus, error) {
+	deadline := time.Now().Add(wait)
+	for {
+		if m.isPaused(id) {
+			// the guest can't answer while paused; wait for a resume
+			if time.Until(deadline) <= 0 {
+				return &agent.JobStatus{ID: jobID, Running: true}, nil
+			}
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(100 * time.Millisecond):
+			}
+			continue
+		}
+		step := min(time.Until(deadline), time.Second)
+		var st *agent.JobStatus
+		err := m.agentCall(id, func(a *agent.Client) error {
+			// the agent answers within step; the extra time covers a paused VM
+			callCtx, cancel := context.WithTimeout(ctx, step+30*time.Second)
+			defer cancel()
+			var err error
+			st, err = a.Job(callCtx, jobID, max(step, 0))
+			return err
+		})
+		if errors.Is(err, agent.ErrNotFound) {
+			return nil, fmt.Errorf("%w: job %s", ErrNotFound, jobID)
+		}
+		if err != nil || !st.Running || time.Until(deadline) <= 0 {
+			return st, err
+		}
+	}
+}
+
+// KillJob kills a job's whole process tree, or forgets a finished one.
+func (m *Manager) KillJob(ctx context.Context, id, jobID string) error {
+	err := m.agentCall(id, func(a *agent.Client) error { return a.KillJob(ctx, jobID) })
+	if errors.Is(err, agent.ErrNotFound) {
+		return fmt.Errorf("%w: job %s", ErrNotFound, jobID)
+	}
+	return err
 }
 
 func (m *Manager) ReadFile(ctx context.Context, id, path string) (io.ReadCloser, error) {
@@ -484,19 +566,54 @@ func (m *Manager) ReadFile(ctx context.Context, id, path string) (io.ReadCloser,
 	if err != nil {
 		return nil, err
 	}
+	inst.calls.RLock()
 	rc, err := inst.agent.ReadFile(ctx, path)
-	if errors.Is(err, agent.ErrNotFound) {
-		return nil, fmt.Errorf("%w: %s", ErrNotFound, path)
+	if err != nil {
+		inst.calls.RUnlock()
+		if errors.Is(err, agent.ErrNotFound) {
+			return nil, fmt.Errorf("%w: %s", ErrNotFound, path)
+		}
+		return nil, err
 	}
-	return rc, err
+	// the response streams from the guest, so hold the lock until it's read
+	return &unlockOnClose{ReadCloser: rc, unlock: inst.calls.RUnlock}, nil
 }
 
 func (m *Manager) WriteFile(ctx context.Context, id, path string, mode uint32, r io.Reader) error {
+	return m.agentCall(id, func(a *agent.Client) error { return a.WriteFile(ctx, path, mode, r) })
+}
+
+// agentCall runs one request to a running VM's agent, never during a snapshot.
+func (m *Manager) agentCall(id string, fn func(*agent.Client) error) error {
 	inst, err := m.runningInstance(id)
 	if err != nil {
 		return err
 	}
-	return inst.agent.WriteFile(ctx, path, mode, r)
+	inst.calls.RLock()
+	defer inst.calls.RUnlock()
+	return fn(inst.agent)
+}
+
+func (m *Manager) isPaused(id string) bool {
+	inst, err := m.instance(id)
+	if err != nil {
+		return false
+	}
+	inst.mu.Lock()
+	defer inst.mu.Unlock()
+	return inst.vm.State == api.StatePaused
+}
+
+type unlockOnClose struct {
+	io.ReadCloser
+	unlock func()
+	once   sync.Once
+}
+
+func (u *unlockOnClose) Close() error {
+	err := u.ReadCloser.Close()
+	u.once.Do(u.unlock)
+	return err
 }
 
 func (m *Manager) Get(id string) (*api.VM, error) {

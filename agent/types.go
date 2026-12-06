@@ -21,6 +21,15 @@ type ExecResult struct {
 	DurationMs int64  `json:"duration_ms"`
 }
 
+// JobStatus is a command started in the background. Result is set once it
+// has finished. A job that is running when the VM is snapshotted keeps
+// running in every clone, under the same ID.
+type JobStatus struct {
+	ID      string      `json:"id"`
+	Running bool        `json:"running"`
+	Result  *ExecResult `json:"result,omitempty"`
+}
+
 // SyncRequest is sent right after a VM is restored from a snapshot. Every
 // clone wakes up with the same clock and the same RNG state as the parent,
 // so the host hands each one the current time and fresh entropy.

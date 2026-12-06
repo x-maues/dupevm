@@ -201,6 +201,70 @@ func TestForkKeepsSnapshotWhenAsked(t *testing.T) {
 	assertClean(t, m, cfg)
 }
 
+// An exec that is running while its VM gets snapshotted used to hang forever,
+// because the snapshot resets the vsock connection it was waiting on.
+func TestExecSurvivesSnapshot(t *testing.T) {
+	m := newManager(t, testConfig(t))
+	ctx := context.Background()
+	vm, err := m.Create(ctx, api.CreateVMRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type out struct {
+		res *agent.ExecResult
+		err error
+	}
+	done := make(chan out, 1)
+	go func() {
+		res, err := m.Exec(ctx, vm.ID, agent.ExecRequest{Cmd: []string{"sh", "-c", "sleep 2; echo finished"}})
+		done <- out{res, err}
+	}()
+	time.Sleep(500 * time.Millisecond)
+	if _, err := m.Snapshot(ctx, vm.ID); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case o := <-done:
+		if o.err != nil || strings.TrimSpace(o.res.Stdout) != "finished" {
+			t.Fatalf("exec across snapshot: %+v, %v", o.res, o.err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("exec hung across the snapshot")
+	}
+}
+
+// A job running at fork time keeps running in every clone, and each clone's
+// copy sees that clone's own changes.
+func TestJobContinuesInClones(t *testing.T) {
+	m := newManager(t, testConfig(t))
+	ctx := context.Background()
+	vm, err := m.Create(ctx, api.CreateVMRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := m.StartJob(ctx, vm.ID, agent.ExecRequest{Cmd: []string{"sh", "-c", "sleep 2; cat /root/who"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := m.Fork(ctx, vm.ID, 3, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := append([]api.VM{*vm}, res.VMs...)
+	for _, v := range all {
+		sh(t, m, v.ID, "echo "+v.ID+" > /root/who")
+	}
+	for _, v := range all {
+		st, err := m.Job(ctx, v.ID, job.ID, 30*time.Second)
+		if err != nil {
+			t.Fatalf("%s: %v", v.ID, err)
+		}
+		if st.Running || strings.TrimSpace(st.Result.Stdout) != v.ID {
+			t.Errorf("%s: job gave %+v, want its own id", v.ID, st.Result)
+		}
+	}
+}
+
 // A destroy whose cleanup fails must leave the VM in "destroying", and a
 // second destroy must finish the job.
 func TestDestroyRetry(t *testing.T) {

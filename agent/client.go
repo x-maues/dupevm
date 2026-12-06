@@ -98,12 +98,28 @@ func (c *Client) WaitReady(ctx context.Context) error {
 	}
 }
 
-func (c *Client) Exec(ctx context.Context, req ExecRequest) (*ExecResult, error) {
-	var res ExecResult
-	if err := c.do(ctx, "POST", "/exec", req, &res); err != nil {
+// StartJob starts a command in the background and returns its ID.
+func (c *Client) StartJob(ctx context.Context, req ExecRequest) (string, error) {
+	var st JobStatus
+	if err := c.do(ctx, "POST", "/jobs", req, &st); err != nil {
+		return "", err
+	}
+	return st.ID, nil
+}
+
+// Job reports a job, waiting up to wait for it to finish first.
+func (c *Client) Job(ctx context.Context, id string, wait time.Duration) (*JobStatus, error) {
+	var st JobStatus
+	path := fmt.Sprintf("/jobs/%s?wait_ms=%d", url.PathEscape(id), wait.Milliseconds())
+	if err := c.do(ctx, "GET", path, nil, &st); err != nil {
 		return nil, err
 	}
-	return &res, nil
+	return &st, nil
+}
+
+// KillJob kills a job's whole process tree and forgets it.
+func (c *Client) KillJob(ctx context.Context, id string) error {
+	return c.do(ctx, "DELETE", "/jobs/"+url.PathEscape(id), nil, nil)
 }
 
 func (c *Client) Sync(ctx context.Context, req SyncRequest) error {

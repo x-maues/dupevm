@@ -44,6 +44,43 @@ class ExecResult:
         return self.exit_code == 0
 
 
+def _exec_body(cmd, stdin, env, cwd, timeout) -> dict:
+    return {
+        "cmd": list(cmd),
+        "stdin": stdin,
+        "env": [f"{k}={v}" for k, v in (env or {}).items()],
+        "dir": cwd,
+        "timeout_ms": int(timeout * 1000),
+    }
+
+
+def _result(d: dict) -> ExecResult:
+    return ExecResult(d["exit_code"], d["stdout"], d["stderr"], d["duration_ms"], d.get("timed_out", False))
+
+
+class Job:
+    def __init__(self, vm: VM, job_id: str):
+        self.vm = vm
+        self.id = job_id
+
+    def poll(self, wait: float = 0) -> ExecResult | None:
+        """The result if the job has finished (waiting up to `wait` seconds), else None."""
+        d = self.vm._c._json("GET", f"/v1/vms/{_q(self.vm.id)}/jobs/{_q(self.id)}?wait={wait}s")
+        return None if d["running"] else _result(d["result"])
+
+    def wait(self) -> ExecResult:
+        while True:
+            r = self.poll(wait=30)
+            if r is not None:
+                return r
+
+    def kill(self):
+        self.vm._c._request("DELETE", f"/v1/vms/{_q(self.vm.id)}/jobs/{_q(self.id)}")
+
+    def __repr__(self):
+        return f"<Job {self.id} on {self.vm.id}>"
+
+
 class Client:
     def __init__(self, url: str | None = None, timeout: float = 120):
         self.url = (url or os.environ.get("DUPE_URL") or DEFAULT_URL).rstrip("/")
@@ -111,15 +148,19 @@ class VM:
 
     def exec(self, *cmd: str, stdin: str = "", env: dict | None = None,
              cwd: str = "", timeout: float = 0) -> ExecResult:
-        body = {
-            "cmd": list(cmd),
-            "stdin": stdin,
-            "env": [f"{k}={v}" for k, v in (env or {}).items()],
-            "dir": cwd,
-            "timeout_ms": int(timeout * 1000),
-        }
-        d = self._c._json("POST", f"/v1/vms/{_q(self.id)}/exec", body)
-        return ExecResult(d["exit_code"], d["stdout"], d["stderr"], d["duration_ms"], d.get("timed_out", False))
+        body = _exec_body(cmd, stdin, env, cwd, timeout)
+        return _result(self._c._json("POST", f"/v1/vms/{_q(self.id)}/exec", body))
+
+    def start(self, *cmd: str, stdin: str = "", env: dict | None = None,
+              cwd: str = "", timeout: float = 0) -> Job:
+        """Run a command in the background. If the VM is forked while the
+        job runs, the job keeps running in every clone under the same id."""
+        body = _exec_body(cmd, stdin, env, cwd, timeout)
+        d = self._c._json("POST", f"/v1/vms/{_q(self.id)}/jobs", body)
+        return Job(self, d["id"])
+
+    def job(self, job_id: str) -> Job:
+        return Job(self, job_id)
 
     def sh(self, script: str, **kw) -> ExecResult:
         return self.exec("sh", "-c", script, **kw)

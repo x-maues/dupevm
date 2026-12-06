@@ -32,6 +32,9 @@ VMs:
   dupe ls
   dupe exec <vm> [-i] [--timeout 10m] -- <cmd> [args...]   (default timeout 10m, 0 = none)
   dupe sh <vm> [--timeout D] '<cmd>' shorthand for exec <vm> -- sh -c '...'
+  dupe start <vm> -- <cmd> [args...] run in the background, prints a job id
+  dupe wait <vm> <job>               wait for a job, print its output, exit with its code
+  dupe kill <vm> <job>               kill a job and everything it started
   dupe put <vm> <local> <remote>     copy a file into the VM
   dupe get <vm> <remote> [local]     copy a file out (stdout if no local)
   dupe pause <vm> | resume <vm>
@@ -135,6 +138,50 @@ func run(ctx context.Context, c *client.Client, cmd string, args []string) (int,
 			return 2, errors.New("usage: dupe exec <vm> [--timeout D] [-i] -- <cmd> [args...]")
 		}
 		return execCmd(ctx, c, id, argv, *timeout, *interactive)
+
+	case "start":
+		fs := flag.NewFlagSet("start", flag.ExitOnError)
+		timeout := fs.Duration("timeout", 0, "kill the command after this long, 0 for no limit")
+		id, rest := splitID(args)
+		fs.Parse(rest)
+		argv := fs.Args()
+		if len(argv) > 0 && argv[0] == "--" {
+			argv = argv[1:]
+		}
+		if id == "" || len(argv) == 0 {
+			return 2, errors.New("usage: dupe start <vm> [--timeout D] -- <cmd> [args...]")
+		}
+		jobID, err := c.StartJob(ctx, id, agent.ExecRequest{Cmd: argv, TimeoutMs: int(timeout.Milliseconds())})
+		if err != nil {
+			return 1, err
+		}
+		fmt.Println(jobID)
+
+	case "wait":
+		if len(args) != 2 {
+			return 2, errors.New("usage: dupe wait <vm> <job>")
+		}
+		res, err := c.WaitJob(ctx, args[0], args[1])
+		if err != nil {
+			return 1, err
+		}
+		if jsonOut {
+			return res.ExitCode, printJSON(res)
+		}
+		os.Stdout.WriteString(res.Stdout)
+		os.Stderr.WriteString(res.Stderr)
+		if res.TimedOut {
+			fmt.Fprintln(os.Stderr, "dupe: timed out")
+		}
+		return res.ExitCode, nil
+
+	case "kill":
+		if len(args) != 2 {
+			return 2, errors.New("usage: dupe kill <vm> <job>")
+		}
+		if err := c.KillJob(ctx, args[0], args[1]); err != nil {
+			return 1, err
+		}
 
 	case "sh":
 		fs := flag.NewFlagSet("sh", flag.ExitOnError)
