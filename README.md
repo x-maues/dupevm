@@ -78,7 +78,7 @@ the README will say which.
 ## Roadmap
 
 - [x] **Engine:** create, exec, snapshot, restore, fork, crash recovery, cleanup
-- [ ] `dupe doctor` to check KVM, permissions and images before you start
+- [x] `dupe doctor` to check KVM, permissions and images before you start
 - [ ] `dupe flake`: run a test many times from one warm snapshot
 - [ ] Measure how much checkpointing disturbs a test
 - [ ] `dupe record`, `dupe tip`, `dupe diff`
@@ -109,6 +109,7 @@ VM disk image). No root needed, except for `--net`.
 git clone https://github.com/x-maues/dupevm && cd dupevm
 make images    # downloads Firecracker + kernel, builds the disk image
 make build
+./bin/dupe doctor   # checks KVM access, images and disk, says how to fix what's missing
 ./bin/dupe serve
 ```
 

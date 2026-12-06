@@ -24,6 +24,7 @@ var version = "dev"
 const usage = `dupe - fork running microVMs
 
 Daemon:
+  dupe doctor                        check KVM, binaries, images and disk
   dupe serve [flags]                 run the daemon (see dupe serve -h)
 
 VMs:
@@ -66,6 +67,10 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	}
+
+	if cmd == "doctor" {
+		os.Exit(doctor(ctx, args))
 	}
 
 	c := client.New(os.Getenv("DUPE_URL"))
