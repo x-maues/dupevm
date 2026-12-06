@@ -1,7 +1,7 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: all build images fetch rootfs serve test test-integration leak-test bench demo lint clean
+.PHONY: all build images fetch rootfs serve test test-integration leak-test bench demo flake-demo lint clean
 
 all: build images
 
@@ -33,6 +33,9 @@ bench: build
 
 demo:
 	python3 examples/fork_race.py
+
+flake-demo: build
+	./examples/run_flaky_demo.sh
 
 lint:
 	gofmt -l . | (! grep .)
